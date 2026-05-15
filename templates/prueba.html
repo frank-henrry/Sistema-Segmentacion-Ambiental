@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Demo Segmentación Satelital</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <style>
+        body { margin: 0; padding: 0; font-family: sans-serif; }
+        #map { height: 100vh; width: 100%; }
+        
+        /* Botón flotante */
+        #controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        button {
+            background: #ff007c;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border-radius: 5px;
+        }
+        button:hover { background: #d60065; }
+        .loading { display: none; margin-top: 10px; font-size: 12px; color: #666; }
+    </style>
+</head>
+<body>
+
+    <div id="controls">
+        <h3>IA Detectora</h3>
+        <p>Sitúate sobre una zona y analiza.</p>
+        <button onclick="analizarVista()">🔍 Analizar esta zona</button>
+        <div id="loading" class="loading">Procesando con AsymUnet...</div>
+    </div>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script>
+        // 1. Inicializar el mapa (Centrado en Perú, zona selvática ejemplo)
+        var map = L.map('map').setView([-12.8, -69.6], 13); // Madre de Dios aprox
+
+        // 2. Capa base: Usamos Esri World Imagery (Satelital Gratis)
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri'
+        }).addTo(map);
+
+        var currentOverlay = null;
+
+        // --- FUNCIÓN PRINCIPAL ---
+        async function analizarVista() {
+            var btn = document.querySelector('button');
+            var loader = document.getElementById('loading');
+            
+            // UI Feedback
+            btn.disabled = true;
+            btn.style.opacity = "0.5";
+            loader.style.display = "block";
+
+            // A. Obtener las coordenadas actuales de la pantalla (Bounding Box)
+            var bounds = map.getBounds();
+            // Formato: min_lon, min_lat, max_lon, max_lat
+            var bboxString = bounds.getWest() + "," + bounds.getSouth() + "," + bounds.getEast() + "," + bounds.getNorth();
+            
+            console.log("Enviando coordenadas:", bboxString);
+
+            try {
+                // B. Enviar a Flask
+                const response = await fetch('/analizar_area', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ bbox: bboxString })
+                });
+                
+                const data = await response.json();
+
+                if (data.imagen_overlay) {
+                    // C. Si ya había una capa anterior, borrarla
+                    if (currentOverlay) {
+                        map.removeLayer(currentOverlay);
+                    }
+
+                    // D. Crear la superposición con la imagen recibida (Base64)
+                    var imageUrl = 'data:image/png;base64,' + data.imagen_overlay;
+                    var imageBounds = [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]];
+
+                    currentOverlay = L.imageOverlay(imageUrl, imageBounds, {opacity: 0.7}).addTo(map);
+                    console.log("Overlay añadido al mapa");
+                } else {
+                    alert("Error en el servidor");
+                }
+
+            } catch (error) {
+                console.error(error);
+                alert("Ocurrió un error al conectar con la IA.");
+            } finally {
+                btn.disabled = false;
+                btn.style.opacity = "1";
+                loader.style.display = "none";
+            }
+        }
+    </script>
+</body>
+</html>

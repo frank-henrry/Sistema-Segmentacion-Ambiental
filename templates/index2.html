@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Demo Segmentación Satelital</title>
+    <!-- Leaflet y Leaflet.draw CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Roboto', sans-serif; display: flex; height: 100vh; background-color: #f0f2f5; }
+        #map-container { flex: 2; height: 100%; position: relative; }
+        #map { height: 100%; width: 100%; z-index: 1; }
+        #sidebar {
+            flex: 1;
+            max-width: 500px;
+            padding: 20px;
+            background: white;
+            box-shadow: -5px 0 15px rgba(0,0,0,0.1);
+            z-index: 1001;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+        #controls { 
+            text-align: center;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 20px;
+            margin-bottom: 20px;
+        }
+        h3 { color: #1c1e21; margin-top: 0; }
+        #controls p { margin-top: 0; font-size: 14px; color: #606770; }
+        .loading { display: none; margin-top: 10px; font-size: 12px; color: #666; }
+        button {
+            background: #007bff; color: white; border: none; padding: 10px 15px;
+            font-size: 15px; cursor: pointer; border-radius: 6px; width: 100%; margin-top: 10px;
+            font-weight: 700;
+        }
+        button:hover:not(:disabled) { background: #0056b3; }
+        button:disabled { background: #cccccc; cursor: not-allowed; }
+        #results-panel { text-align: center; display: none; }
+        .image-box { margin-bottom: 20px; }
+        .image-box h4 { font-size: 1.1em; margin-bottom: 10px; color: #1c1e21; }
+        .image-box img { max-width: 100%; border-radius: 8px; border: 1px solid #ddd; }
+    </style>
+</head>
+<body>
+
+    <div id="map-container">
+        <div id="map"></div>
+    </div>
+
+    <div id="sidebar">
+        <div id="controls">
+            <h3>IA Detectora</h3>
+            <p>1. Usa la herramienta de rectángulo para seleccionar un área.</p>
+            <p>2. Haz clic en "Procesar".</p>
+            <button id="process-button" onclick="analizarVista()" disabled>Procesar Área Seleccionada</button>
+            <div id="loading" class="loading">Procesando con AsymUnet...</div>
+        </div>
+        <div id="results-panel">
+            <div class="image-box" id="original-box">
+                <h4>Captura Original</h4>
+                <img id="original-image" src="#" alt="Captura del mapa">
+            </div>
+            <div class="image-box" id="labeled-box">
+                <h4>Predicción con Etiquetas</h4>
+                <img id="labeled-image" src="#" alt="Imagen con etiquetas">
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet y Leaflet.draw JS -->
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
+
+    <script>
+        // 1. Inicializar el mapa (Centrado en Perú, zona selvática ejemplo)
+        var map = L.map('map').setView([-12.8, -69.6], 13); // Madre de Dios aprox
+
+        // 2. Capa base: Usamos Esri World Imagery (Satelital de alta calidad)
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            attribution: 'Tiles &copy; Esri'
+        }).addTo(map);
+
+        var currentOverlay = null;
+        var drawnItems = new L.FeatureGroup();
+        map.addLayer(drawnItems);
+        var selectedBounds = null; // Para guardar las coordenadas del área dibujada
+
+        // 3. Configurar controles de dibujo
+        var drawControl = new L.Control.Draw({
+            edit: {
+                featureGroup: drawnItems,
+                remove: true
+            },
+            draw: {
+                polygon: false,
+                polyline: false,
+                circle: false,
+                marker: false,
+                circlemarker: false,
+                rectangle: {
+                    shapeOptions: {
+                        color: '#ff007c'
+                    }
+                }
+            }
+        });
+        map.addControl(drawControl);
+
+        // 4. Evento que se dispara al CREAR una forma
+        map.on(L.Draw.Event.CREATED, async function (event) {
+            var layer = event.layer;
+            drawnItems.clearLayers(); // Limpiar dibujos anteriores
+            drawnItems.addLayer(layer);
+
+            selectedBounds = layer.getBounds();
+            
+            // Validar que el área no sea demasiado pequeña
+            const height = Math.abs(selectedBounds.getNorth() - selectedBounds.getSouth());
+            const width = Math.abs(selectedBounds.getEast() - selectedBounds.getWest());
+
+            if (height < 0.0001 || width < 0.0001) {
+                alert("El área seleccionada es demasiado pequeña. Por favor, dibuja un rectángulo más grande.");
+                document.getElementById('process-button').disabled = true;
+                selectedBounds = null;
+                drawnItems.clearLayers();
+            } else {
+                document.getElementById('process-button').disabled = false; // Activar el botón
+            }
+        });
+
+        // Evento que se dispara al BORRAR dibujos
+        map.on('draw:deleted', function (e) {
+            selectedBounds = null;
+            document.getElementById('process-button').disabled = true;
+            if (currentOverlay) {
+                map.removeLayer(currentOverlay);
+            }
+        });
+
+        // --- 5. FUNCIÓN PRINCIPAL (llamada por el botón) ---
+        async function analizarVista() {
+            if (!selectedBounds) return;
+            
+            var btn = document.getElementById('process-button');
+            var loader = document.getElementById('loading');
+            var resultsPanel = document.getElementById('results-panel');
+            
+            // UI Feedback
+            btn.disabled = true;
+            loader.style.display = "block";
+            
+            try {
+                // A. Tomar captura de pantalla del contenedor del mapa
+                const mapContainer = document.getElementById('map');
+                const canvas = await html2canvas(mapContainer, {
+                    useCORS: true, // Necesario para capturar las imágenes del mapa de Esri
+                    logging: true // Activa los logs en la consola para depuración
+                });
+
+                // B. Calcular las coordenadas en píxeles del rectángulo dibujado
+                const layerPoint1 = map.latLngToContainerPoint(selectedBounds.getNorthWest());
+                const layerPoint2 = map.latLngToContainerPoint(selectedBounds.getSouthEast());
+                
+                const cropWidth = layerPoint2.x - layerPoint1.x;
+                const cropHeight = layerPoint2.y - layerPoint1.y;
+
+                // C. Crear un nuevo canvas para recortar la imagen
+                const croppedCanvas = document.createElement('canvas');
+                croppedCanvas.width = cropWidth;
+                croppedCanvas.height = cropHeight;
+                const ctx = croppedCanvas.getContext('2d');
+                ctx.drawImage(canvas, layerPoint1.x, layerPoint1.y, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+                
+                // D. Convertir la imagen recortada (la captura) a formato Base64
+                const imageBase64 = croppedCanvas.toDataURL('image/png');
+
+                // E. Mostrar la captura como "Imagen Original" en el panel lateral
+                document.getElementById('original-image').src = imageBase64;
+
+                // F. Enviar la captura al servidor para que el modelo la procese
+                const response = await fetch('/analizar_area', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ image_b64: imageBase64 })
+                });
+
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.error || 'Error en la respuesta del servidor.');
+                }
+
+                const data = await response.json();
+
+                if (data.imagen_overlay && data.labeled_image) {
+                    // G. Mostrar los resultados
+                    if (currentOverlay) {
+                        map.removeLayer(currentOverlay);
+                    }
+                    var imageUrl = 'data:image/png;base64,' + data.imagen_overlay;
+                    var imageBounds = [[selectedBounds.getSouth(), selectedBounds.getWest()], [selectedBounds.getNorth(), selectedBounds.getEast()]];
+                    currentOverlay = L.imageOverlay(imageUrl, imageBounds, {opacity: 0.7}).addTo(map);
+                    document.getElementById('labeled-image').src = data.labeled_image;
+                    resultsPanel.style.display = 'block';
+                } else {
+                    alert("El servidor no devolvió una imagen válida.");
+                }
+
+            } catch (error) {
+                console.error(error);
+                alert("Ocurrió un error al conectar con la IA: " + error.message);
+            } finally {
+                loader.style.display = "none";
+                // Vuelve a habilitar el botón si todavía hay un área seleccionada
+                if (selectedBounds) {
+                    btn.disabled = false;
+                }
+            }
+        };
+    </script>
+</body>
+</html>

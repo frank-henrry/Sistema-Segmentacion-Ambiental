@@ -1,0 +1,59 @@
+# =========================
+# Python y Entornos
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Entornos virtuales
+venv/
+.venv/
+env/
+.env
+
+# =========================
+# Modelos de Machine Learning (¡MUY IMPORTANTE!)
+# =========================
+# GitHub bloquea subir archivos mayores a 100MB. Tus archivos .h5 pesan ~287MB.
+# Si necesitas compartirlos, súbelos a Google Drive o usa Git LFS.
+*.h5
+*.hdf5
+*.pb
+*.ckpt
+*.weights
+
+# =========================
+# Carpetas de datos y salidas
+# =========================
+# Ignoramos el contenido de las imágenes de prueba, pero conservamos la carpeta
+input_images/
+output_predictions/
+
+# =========================
+# Archivos de Sistema Operativo e IDEs
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
